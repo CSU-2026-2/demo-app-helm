@@ -6,7 +6,9 @@ metadata:
     {{- include "demo-worker.labels" . | nindent 4 }}
 spec:
   revisionHistoryLimit: 2
+  {{- if not .Values.worker.autoscaling.enabled }}
   replicas: {{ .Values.worker.replicaCount }}
+  {{- end }}
   selector:
     matchLabels:
       {{- include "demo-worker.selectorLabels" . | nindent 6 }}
@@ -19,6 +21,7 @@ spec:
       labels:
         {{- include "demo-worker.selectorLabels" . | nindent 8 }}
     spec:
+      terminationGracePeriodSeconds: {{ .Values.worker.terminationGracePeriodSeconds }}
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
@@ -52,16 +55,16 @@ spec:
                   key: YANDEX_CLOUD_FOLDER
                   name: {{ .Values.secrets.yandex }}
           resources:
-            {{- toYaml .Values.resources | nindent 12 }}
-      {{- with .Values.nodeSelector }}
+            {{- toYaml (.Values.worker.resources | default .Values.resources) | nindent 12 }}
+      {{- with (.Values.worker.nodeSelector | default .Values.nodeSelector) }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      {{- with .Values.affinity }}
+      {{- with (.Values.worker.affinity | default .Values.affinity) }}
       affinity:
-        {{- toYaml . | nindent 8 }}
+        {{- tpl (toYaml .) $ | nindent 8 }}
       {{- end }}
-      {{- with .Values.tolerations }}
+      {{- with (.Values.worker.tolerations | default .Values.tolerations) }}
       tolerations:
         {{- toYaml . | nindent 8 }}
       {{- end }}

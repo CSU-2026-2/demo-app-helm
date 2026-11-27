@@ -1,0 +1,43 @@
+{{- if .Values.worker.autoscaling.enabled }}
+{{- if lt (int .Values.worker.autoscaling.minReplicaCount) 1 }}
+{{- fail "worker.autoscaling.minReplicaCount must be >= 1" }}
+{{- end }}
+{{- if lt (int .Values.worker.autoscaling.maxReplicaCount) (int .Values.worker.autoscaling.minReplicaCount) }}
+{{- fail "worker.autoscaling.maxReplicaCount must be >= minReplicaCount" }}
+{{- end }}
+{{- if lt (int .Values.worker.autoscaling.lagThreshold) 1 }}
+{{- fail "worker.autoscaling.lagThreshold must be >= 1" }}
+{{- end }}
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: {{ include "demo-worker.fullname" . }}
+  labels:
+    {{- include "demo-worker.labels" . | nindent 4 }}
+spec:
+  scaleTargetRef:
+    name: {{ include "demo-worker.fullname" . }}
+  pollingInterval: {{ .Values.worker.autoscaling.pollingInterval }}
+  minReplicaCount: {{ .Values.worker.autoscaling.minReplicaCount }}
+  maxReplicaCount: {{ .Values.worker.autoscaling.maxReplicaCount }}
+  advanced:
+    horizontalPodAutoscalerConfig:
+      name: {{ include "demo-worker.fullname" . }}
+      behavior:
+        scaleDown:
+          stabilizationWindowSeconds: {{ .Values.worker.autoscaling.scaleDownStabilizationWindowSeconds }}
+          policies:
+            - type: Pods
+              value: 1
+              periodSeconds: 60
+  triggers:
+    - type: kafka
+      metadata:
+        bootstrapServers: {{ required "kafka.bootstrapServers is required" .Values.kafka.bootstrapServers | quote }}
+        consumerGroup: todo-generator
+        topic: {{ required "kafka.topic is required" .Values.kafka.topic | quote }}
+        lagThreshold: {{ .Values.worker.autoscaling.lagThreshold | quote }}
+        offsetResetPolicy: earliest
+        allowIdleConsumers: "false"
+        limitToPartitionsWithLag: "false"
+{{- end }}

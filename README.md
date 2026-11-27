@@ -20,7 +20,11 @@ HTTP-перенаправления нет. Nginx Ingress и отдельный 
 - Gateway `default/eg` с listener `demo-https` для
   `demo.kubepractice.ru`, допускающими маршруты из namespace `demo`.
   TLS завершается на Gateway: сертификат хранится в `default/gateway-tls`.
-- AppProject Argo CD должен разрешать Deployment, ReplicaSet, Pod, Service и HTTPRoute.
+- KEDA для автомасштабирования worker по Kafka lag; Metrics Server сам по себе
+  не предоставляет эту метрику. KEDA создаёт HPA `autoscaling/v2`.
+- AppProject Argo CD должен разрешать Deployment, ReplicaSet, Pod, Service,
+  HTTPRoute, `policy/PodDisruptionBudget` и `keda.sh/ScaledObject`.
+  HPA создаёт оператор KEDA, а не этот chart.
 
 Gateway и AppProject настраиваются администратором отдельно от приложения.
 В локальном инфраструктурном каталоге `../kubepractice` декларации находятся
@@ -43,6 +47,144 @@ helm template demo-app . -n demo
 ```
 
 Адреса и теги образов обновляются workflows приложения.
+
+## Масштабирование worker по Kafka
+
+Все настройки находятся в основном `values.yaml`. `worker.autoscaling.enabled`
+включает ScaledObject для Deployment worker; отдельный HPA вручную создавать
+не нужно. Deployment не содержит `spec.replicas`, пока включено масштабирование,
+чтобы Helm и Argo CD не перезаписывали число реплик, выбранное HPA.
+
+KEDA читает **consumer lag группы `todo-generator`** в топике `kafka.topic`:
+разницу между концом лога и подтвержденными offset. Это количество записей,
+которые группа ещё не подтвердила, включая текущие обрабатываемые задачи;
+это не число HTTP-запросов и не общее количество сохранённых сообщений Kafka.
+Имя группы совпадает с текущим `worker/main.py` и намеренно зафиксировано
+в ScaledObject: код worker не менялся и не читает имя группы из env.
+
+Начальные настройки:
+
+| Параметр | Значение |
+|---|---|
+| `worker.autoscaling.minReplicaCount` | 1 |
+| `worker.autoscaling.maxReplicaCount` | 2 |
+| `worker.autoscaling.lagThreshold` | 5 неподтверждённых сообщений на реплику |
+| `worker.autoscaling.pollingInterval` | 15 секунд для опроса KEDA |
+| `worker.autoscaling.scaleDownStabilizationWindowSeconds` | 300 секунд |
+
+HPA стремится поддерживать около пяти сообщений lag на реплику: например,
+при lag 10 желаемое число реплик — 2. Итог зависит от текущих метрик,
+стабилизации HPA и доступности ресурсов. Интервал опроса самого HPA задаётся
+контроллером Kubernetes; `pollingInterval` не меняет его.
+
+`allowIdleConsumers: false` дополнительно ограничивает масштабирование числом
+партиций. В текущем топике их две; третья реплика не ускорит обработку, пока
+число партиций не увеличено. Перекос сообщений в одну партицию также ограничивает
+реальный параллелизм. Параметр `offsetResetPolicy: earliest` совпадает с consumer.
+
+Если KEDA ещё не установлена, администратор устанавливает её отдельным Helm release:
+
+```sh
+helm upgrade --install keda keda --repo https://kedacore.github.io/charts --version 2.21.1 --namespace keda --create-namespace --wait --timeout 5m
+kubectl get crd scaledobjects.keda.sh
+kubectl get apiservice v1beta1.external.metrics.k8s.io
+```
+
+Проверить доступ KEDA к bootstrap и адресам брокеров Kafka, разрешённым в metadata.
+Текущий listener — внутренний plaintext без SASL; для защищённой Kafka потребуется
+отдельный TriggerAuthentication и настройка scaler.
+
+Перед синхронизацией через Argo CD администратор добавляет в существующий
+`namespaceResourceWhitelist` проекта приложения, сохраняя остальные разрешения:
+
+```yaml
+- group: policy
+  kind: PodDisruptionBudget
+- group: keda.sh
+  kind: ScaledObject
+```
+
+Для командного прямого `kubectl` также нужны namespaced права на ScaledObject и
+PodDisruptionBudget. Chart не меняет роли пользователей или конфигурацию кластера.
+
+Проверка после установки/синхронизации приложения:
+
+```sh
+kubectl get scaledobject,hpa,pdb -n demo
+kubectl describe scaledobject demo-app-worker -n demo
+kubectl describe hpa demo-app-worker -n demo
+kubectl get deployment demo-app-worker -n demo -w
+```
+
+Для демонстрации создать несколько **разных задач** в приложении и запустить
+генерацию шагов, чтобы lag превысил 5. Наблюдать увеличение числа worker до 2,
+а после обработки очереди — постепенное уменьшение до 1. Вызовы реального LLM
+расходуют квоту сервиса. При `worker.autoscaling.enabled: false` ScaledObject
+не создаётся, и число worker задаётся `worker.replicaCount`.
+
+## PDB и завершение Pod
+
+Для API и worker создаются отдельные PDB с `minAvailable: 1`; у них разные
+селекторы. API запускается в двух репликах. При одном Ready worker PDB не
+разрешит добровольно выселить последнюю реплику; при двух Ready worker
+допустимо выселить одну. При плановом drain на период обслуживания может
+потребоваться поднять `worker.autoscaling.minReplicaCount` до 2.
+
+PDB применяется к Eviction API, например при `kubectl drain`. Он не блокирует
+обычный `kubectl delete pod`, уменьшение Deployment через HPA или аварийную
+потерю узла. Бюджет учитывает Ready Pod; наличие Ready worker само по себе
+не доказывает назначение ему Kafka-партиции.
+
+API получает `preStop` с задержкой 5 секунд для распространения изменения
+endpoints, затем SIGTERM. Уже используемый Uvicorn обрабатывает SIGTERM и
+ожидает завершения текущих запросов. Общий `terminationGracePeriodSeconds`
+API — 60 секунд, включая preStop. `app.preStopDelaySeconds: 0` отключает задержку.
+Задержка уменьшает вероятность ошибок маршрутизации при остановке, но сама
+по себе не гарантирует отсутствие потерянных запросов.
+
+У worker задано `terminationGracePeriodSeconds: 300`. **Это только время,
+предоставленное процессу до принудительного SIGKILL, а не реализация drain.**
+Текущий код worker не обрабатывает SIGTERM для завершения текущей задачи.
+Поэтому гарантированное ожидание окончания LLM-запроса одним изменением chart
+не реализовано. Неподтвержденное сообщение может быть повторно доставлено;
+существующая логика worker защищает уже сохранённые шаги от повторной генерации.
+
+## Размещение API и worker
+
+`app.nodeSelector`, `app.affinity`, `app.tolerations` и соответствующие поля
+`worker.*` управляют размещением независимо. Непустые значения имеют приоритет
+над прежними общими `nodeSelector`, `affinity`, `tolerations` в корне values.
+
+По умолчанию выбран `kubernetes.io/os: linux`, а preferred pod anti-affinity
+старается размещать реплики одного компонента на разных узлах. Правило мягкое:
+оно не оставит Pod Pending только из-за отсутствия второго подходящего узла.
+Селекторы anti-affinity учитывают имя компонента и Helm release. Поля affinity
+обрабатываются через `tpl`, поэтому в основном values сохранены шаблоны имён.
+
+Для демонстрации nodeSelector администратор может добавить учебную метку узлу,
+а затем студент меняет `worker.nodeSelector` в основном `values.yaml`:
+
+```yaml
+worker:
+  nodeSelector:
+    training-pool: workers
+  tolerations:
+    - key: training-workload
+      operator: Equal
+      value: demo
+      effect: NoSchedule
+```
+
+Такой selector требует узел с меткой `training-pool=workers`. Toleration
+разрешает размещение на узле с соответствующим taint, но не направляет Pod
+на этот узел. Метки и taints устанавливает администратор; chart их не меняет.
+Без подходящих узлов Deployment останется с Pending Pod — причина видна
+в `kubectl describe pod`. Для экспериментов с required node affinity или
+required anti-affinity менять соответствующий блок `affinity` в основном values.
+
+Источники: [Kafka scaler KEDA](https://keda.sh/docs/2.21/scalers/apache-kafka/),
+[PDB](https://kubernetes.io/docs/concepts/workloads/pods/disruptions/),
+[завершение Pod](https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#pod-termination).
 ## Общая Kafka
 
 Kafka развёрнута отдельно как Application `kafka-cluster` в Argo CD, в namespace `kafka`.
