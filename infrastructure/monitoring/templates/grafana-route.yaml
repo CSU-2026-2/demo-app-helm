@@ -5,6 +5,8 @@ metadata:
 spec:
   parentRefs:
     - name: eg
+      group: gateway.networking.k8s.io
+      kind: Gateway
       namespace: default
       sectionName: grafana-https
   hostnames: [grafana.kubepractice.ru]
@@ -15,4 +17,7 @@ spec:
             value: /
       backendRefs:
         - name: grafana
+          group: ''
+          kind: Service
+          weight: 1
           port: 80
