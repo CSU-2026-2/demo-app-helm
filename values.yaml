@@ -54,7 +54,7 @@ worker:
   image:
     repository: ghcr.io/csu-2026-2/demo-worker
     pullPolicy: Always
-    tag: "sha-961d82e"
+    tag: "sha-66e8f7a"
 kafka:
   bootstrapServers: "shared-kafka-bootstrap.kafka.svc.cluster.local:9092"
   topic: todos-created
