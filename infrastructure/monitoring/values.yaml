@@ -41,6 +41,8 @@ stack:
           cpu: 100m
           memory: 64Mi
   prometheus:
+    annotations:
+      argocd.argoproj.io/sync-wave: '1'
     prometheusSpec:
       replicas: 1
       retention: 2d
