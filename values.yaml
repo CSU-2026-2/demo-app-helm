@@ -24,6 +24,7 @@ app:
     tag: "sha-1ce5907"
 worker:
   replicaCount: 1
+  processingDelaySeconds: 10
   terminationGracePeriodSeconds: 300
   resources: {}
   nodeSelector:

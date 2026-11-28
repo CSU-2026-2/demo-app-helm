@@ -35,6 +35,8 @@ spec:
           image: "{{ .Values.worker.image.repository }}:{{ .Values.worker.image.tag | default .Chart.AppVersion }}"
           imagePullPolicy: {{ .Values.worker.image.pullPolicy }}
           env:
+            - name: WORKER_PROCESSING_DELAY_SECONDS
+              value: {{ .Values.worker.processingDelaySeconds | quote }}
             - name: KAFKA_BOOTSTRAP_SERVERS
               value: {{ required "kafka.bootstrapServers is required" .Values.kafka.bootstrapServers | quote }}
             - name: KAFKA_TODO_TOPIC
