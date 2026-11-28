@@ -1,0 +1,10 @@
+apiVersion: v2
+name: kubepractice-monitoring
+description: Prometheus and Grafana for the Kubernetes training cluster
+type: application
+version: 0.1.0
+dependencies:
+  - name: kube-prometheus-stack
+    alias: stack
+    version: 94.2.0
+    repository: https://prometheus-community.github.io/helm-charts

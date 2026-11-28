@@ -1,0 +1,146 @@
+storage:
+  node: k8s8220581-az1-md2-zssfq-p7mmx
+  className: monitoring-local
+  prometheusSize: 10Gi
+  grafanaSize: 2Gi
+
+stack:
+  fullnameOverride: monitoring
+  defaultRules:
+    create: false
+  alertmanager:
+    enabled: false
+  kubeControllerManager:
+    enabled: false
+  kubeScheduler:
+    enabled: false
+  kubeEtcd:
+    enabled: false
+  kubeProxy:
+    enabled: false
+  coreDns:
+    enabled: false
+  prometheusOperator:
+    admissionWebhooks:
+      enabled: false
+    tls:
+      enabled: false
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 300m
+        memory: 256Mi
+    prometheusConfigReloader:
+      resources:
+        requests:
+          cpu: 10m
+          memory: 32Mi
+        limits:
+          cpu: 100m
+          memory: 64Mi
+  prometheus:
+    prometheusSpec:
+      replicas: 1
+      retention: 2d
+      retentionSize: 8GB
+      scrapeInterval: 15s
+      evaluationInterval: 15s
+      resources:
+        requests:
+          cpu: 200m
+          memory: 512Mi
+        limits:
+          cpu: '1'
+          memory: 1536Mi
+      serviceMonitorNamespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: monitoring
+      podMonitorNamespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: monitoring
+      storageSpec:
+        volumeClaimTemplate:
+          spec:
+            storageClassName: monitoring-local
+            accessModes: [ReadWriteOnce]
+            selector:
+              matchLabels:
+                monitoring-data: prometheus
+            resources:
+              requests:
+                storage: 10Gi
+  kubelet:
+    serviceMonitor:
+      cAdvisor: true
+      cAdvisorInterval: 15s
+      tlsConfig:
+        # Training nodes use kubelet serving certificates without IP SANs.
+        insecureSkipVerify: true
+  kube-state-metrics:
+    resources:
+      requests:
+        cpu: 30m
+        memory: 64Mi
+      limits:
+        cpu: 200m
+        memory: 192Mi
+  prometheus-node-exporter:
+    resources:
+      requests:
+        cpu: 10m
+        memory: 24Mi
+      limits:
+        cpu: 100m
+        memory: 64Mi
+  grafana:
+    fullnameOverride: grafana
+    testFramework:
+      enabled: false
+    defaultDashboardsEnabled: false
+    admin:
+      existingSecret: grafana-admin
+      userKey: admin-user
+      passwordKey: admin-password
+    persistence:
+      enabled: true
+      existingClaim: grafana-data
+    initChownData:
+      enabled: false
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+      limits:
+        cpu: 300m
+        memory: 384Mi
+    rbac:
+      namespaced: true
+    sidecar:
+      resources:
+        requests:
+          cpu: 5m
+          memory: 32Mi
+        limits:
+          cpu: 100m
+          memory: 128Mi
+      dashboards:
+        enabled: true
+        searchNamespace: monitoring
+      datasources:
+        enabled: true
+        searchNamespace: monitoring
+        alertmanager:
+          enabled: false
+    grafana.ini:
+      server:
+        domain: grafana.kubepractice.ru
+        root_url: https://grafana.kubepractice.ru
+      security:
+        cookie_secure: true
+        cookie_samesite: lax
+      users:
+        allow_sign_up: false
+      auth.anonymous:
+        enabled: false

@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-kubepractice-pods
+  labels:
+    grafana_dashboard: '1'
+data:
+  kubepractice-pods.json: |
+{{ .Files.Get "dashboards/pods.json" | indent 4 }}
