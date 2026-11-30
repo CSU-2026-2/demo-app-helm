@@ -252,6 +252,9 @@ HTTPRoute `demo/demo-app` выдано через `demo-gateway-rbac.yaml`.
 Argo CD игнорирует управляемые Rollouts веса HTTPRoute, временную метку плагина
 и hash в селекторах stable/canary Service. Настройки Application сохранены в
 `../kubepractice/argocd/demo-app-hpa-patch.yaml`.
+При первом переходе с одного backend на два нужно инициализировать новую
+структуру HTTPRoute до включения игнорирования весов при Sync. Иначе
+`RespectIgnoreDifferences` может сохранить прежний массив backendRefs.
 
 ## Общая Kafka
 
