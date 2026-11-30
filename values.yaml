@@ -2,7 +2,7 @@ replicaCount: 2
 app:
   rollout:
     # Bump this value to practice a rollout without rebuilding the image.
-    revision: analysis-demo-2
+    revision: gateway-demo-1
     # Envoy Gateway applies these HTTP traffic weights through the Gateway API plugin.
     canaryWeights: [10, 50]
     maxSurge: 1
