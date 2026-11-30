@@ -1,6 +1,7 @@
 # Helm-чарт По шагам
 
-Чарт создаёт Deployment API с фронтендом, Deployment worker, Service API
+Чарт создаёт Rollout API с фронтендом, AnalysisTemplate, Deployment worker,
+Service для метрик и два Service stable/canary
 и один HTTPRoute для доступа к приложению по HTTPS через существующий Envoy Gateway.
 HTTP-перенаправления нет. Nginx Ingress и отдельный балансировщик не нужны.
 
@@ -22,7 +23,10 @@ HTTP-перенаправления нет. Nginx Ingress и отдельный 
   TLS завершается на Gateway: сертификат хранится в `default/gateway-tls`.
 - KEDA для автомасштабирования worker по Kafka lag; Metrics Server сам по себе
   не предоставляет эту метрику. KEDA создаёт HPA `autoscaling/v2`.
-- AppProject Argo CD должен разрешать Deployment, ReplicaSet, Pod, Service,
+- Argo Rollouts с Gateway API traffic-router plugin и правом изменения HTTPRoute приложения.
+- Prometheus с ServiceMonitor API для автоматического анализа новой версии.
+- AppProject Argo CD должен разрешать Rollout, AnalysisTemplate, AnalysisRun,
+  Deployment, ReplicaSet, Pod, Service,
   HTTPRoute, `policy/PodDisruptionBudget` и `keda.sh/ScaledObject`.
   HPA создаёт оператор KEDA, а не этот chart.
 
