@@ -8,6 +8,9 @@ spec:
   namespaceSelector:
     matchNames: [demo]
   selector:
+    matchExpressions:
+      - key: rollouts.kubepractice.ru/traffic-service
+        operator: DoesNotExist
     matchLabels:
       app.kubernetes.io/name: demo-app
       app.kubernetes.io/instance: demo-app

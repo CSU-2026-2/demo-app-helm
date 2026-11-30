@@ -1,0 +1,21 @@
+{{- range $suffix := list "stable" "canary" }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "demo-app.fullname" $ }}-{{ $suffix }}
+  labels:
+    {{- include "demo-app.labels" $ | nindent 4 }}
+    # Only the shared demo-app Service is scraped; these two route user traffic.
+    rollouts.kubepractice.ru/traffic-service: 'true'
+spec:
+  type: ClusterIP
+  ports:
+    - name: http
+      port: {{ $.Values.service.port }}
+      targetPort: http
+      protocol: TCP
+  selector:
+    {{- include "demo-app.selectorLabels" $ | nindent 4 }}
+    app.kubernetes.io/component: api
+{{- end }}

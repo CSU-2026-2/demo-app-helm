@@ -196,12 +196,17 @@ required anti-affinity менять соответствующий блок `aff
 
 API создаётся как `Rollout`, worker остаётся `Deployment` с KEDA. Нужны Argo Rollouts
 и Prometheus с существующим ServiceMonitor `demo-api`; Istio не требуется.
-Обычный Service `demo-app` выбирает готовые pod обеих версий. При двух репликах
-`setWeight: 50` означает одну canary и одну stable реплику после завершения
-масштабирования. Это приблизительное распределение по pod, а не гарантия доли HTTP-запросов.
+Внешний HTTPRoute направляет запросы в `demo-app-stable` и `demo-app-canary`.
+Селекторами этих Service управляет Rollouts. Gateway API plugin меняет веса
+backendRefs в HTTPRoute, Envoy Gateway применяет их к HTTP-трафику независимо
+от количества pod. На небольшой выборке фактическая доля запросов может отличаться.
+Общий Service `demo-app` сохранён для Prometheus и внутренних обращений ко всем
+готовым pod API. ServiceMonitor исключает два traffic Service, чтобы метрики
+каждого pod собирались один раз.
 
 Настройки находятся в основном `values.yaml`, в `app.rollout`. Последовательность:
-50% → ожидание 60 секунд → inline-анализ → 100%. AnalysisTemplate
+10% → ожидание 60 секунд → inline-анализ → 50% → ожидание 60 секунд →
+inline-анализ → 100%. AnalysisTemplate
 `demo-app-canary` выполняет по три измерения с интервалом 15 секунд:
 
 - canary pod доступен для сбора метрик (`up = 1`);
@@ -241,6 +246,12 @@ kubectl argo rollouts retry rollout demo-app -n demo
 У Rollout есть дополнительный selector `app.kubernetes.io/component: api`,
 поэтому он не подхватывает ReplicaSet прежнего Deployment. Service и PDB сохраняют
 общие selector labels, действующие для обеих групп pod во время миграции.
+
+Плагин закреплён в `../kubepractice/argo-rollouts/values.yaml`; право изменения
+HTTPRoute `demo/demo-app` выдано через `demo-gateway-rbac.yaml`.
+Argo CD игнорирует управляемые Rollouts веса HTTPRoute, временную метку плагина
+и hash в селекторах stable/canary Service. Настройки Application сохранены в
+`../kubepractice/argocd/demo-app-hpa-patch.yaml`.
 
 ## Общая Kafka
 

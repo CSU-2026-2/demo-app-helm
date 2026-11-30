@@ -3,8 +3,8 @@ app:
   rollout:
     # Bump this value to practice a rollout without rebuilding the image.
     revision: analysis-demo-2
-    # Without a traffic router, weight is approximated by replica counts.
-    canaryWeight: 50
+    # Envoy Gateway applies these HTTP traffic weights through the Gateway API plugin.
+    canaryWeights: [10, 50]
     maxSurge: 1
     maxUnavailable: 0
     pauseDuration: 60s

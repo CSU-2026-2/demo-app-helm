@@ -14,23 +14,32 @@ spec:
     unsuccessfulRunHistoryLimit: 3
   strategy:
     canary:
+      stableService: {{ include "demo-app.fullname" . }}-stable
+      canaryService: {{ include "demo-app.fullname" . }}-canary
+      trafficRouting:
+        plugins:
+          argoproj-labs/gatewayAPI:
+            httpRoute: {{ include "demo-app.fullname" . }}
+            namespace: {{ .Release.Namespace }}
       maxSurge: {{ .Values.app.rollout.maxSurge }}
       maxUnavailable: {{ .Values.app.rollout.maxUnavailable }}
       steps:
-        - setWeight: {{ .Values.app.rollout.canaryWeight }}
+        {{- range .Values.app.rollout.canaryWeights }}
+        - setWeight: {{ . }}
         - pause:
-            duration: {{ .Values.app.rollout.pauseDuration }}
+            duration: {{ $.Values.app.rollout.pauseDuration }}
         - analysis:
             templates:
-              - templateName: {{ include "demo-app.fullname" . }}-canary
+              - templateName: {{ include "demo-app.fullname" $ }}-canary
             args:
               - name: namespace
-                value: {{ .Release.Namespace | quote }}
+                value: {{ $.Release.Namespace | quote }}
               - name: service-name
-                value: {{ include "demo-app.fullname" . }}
+                value: {{ include "demo-app.fullname" $ }}
               - name: canary-hash
                 valueFrom:
                   podTemplateHashValue: Latest
+        {{- end }}
         - setWeight: 100
   selector:
     matchLabels:
