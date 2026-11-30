@@ -1,0 +1,54 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: {{ include "demo-app.fullname" . }}-canary
+  labels:
+    {{- include "demo-app.labels" . | nindent 4 }}
+spec:
+  args:
+    - name: namespace
+    - name: service-name
+    - name: canary-hash
+  metrics:
+    - name: canary-scrape-up
+      interval: {{ .Values.app.rollout.analysis.interval }}
+      count: {{ .Values.app.rollout.analysis.count }}
+      failureLimit: 0
+      consecutiveErrorLimit: 1
+      successCondition: len(result) == 1 && result[0] == 1
+      provider:
+        prometheus:
+          address: {{ .Values.app.rollout.analysis.prometheusAddress | quote }}
+          query: |
+            min(up{
+              namespace="{{ "{{args.namespace}}" }}",
+              service="{{ "{{args.service-name}}" }}",
+              pod=~"{{ "{{args.service-name}}" }}-{{ "{{args.canary-hash}}" }}-.*"
+            }) or vector(0)
+    - name: canary-http-error-ratio
+      interval: {{ .Values.app.rollout.analysis.interval }}
+      count: {{ .Values.app.rollout.analysis.count }}
+      failureLimit: 0
+      consecutiveErrorLimit: 1
+      # Empty results and NaN (no requests) must not pass an analysis.
+      # /health probes provide a baseline; /metrics scrapes are excluded.
+      successCondition: len(result) == 1 && !isNaN(result[0]) && result[0] <= {{ .Values.app.rollout.analysis.maxErrorRatio }}
+      provider:
+        prometheus:
+          address: {{ .Values.app.rollout.analysis.prometheusAddress | quote }}
+          query: |
+            (
+              sum(rate(http_requests_total{
+                namespace="{{ "{{args.namespace}}" }}",
+                service="{{ "{{args.service-name}}" }}",
+                pod=~"{{ "{{args.service-name}}" }}-{{ "{{args.canary-hash}}" }}-.*",
+                path!="/metrics",status=~"5.."
+              }[{{ .Values.app.rollout.analysis.lookback }}])) or vector(0)
+            )
+            /
+            sum(rate(http_requests_total{
+              namespace="{{ "{{args.namespace}}" }}",
+              service="{{ "{{args.service-name}}" }}",
+              pod=~"{{ "{{args.service-name}}" }}-{{ "{{args.canary-hash}}" }}-.*",
+              path!="/metrics"
+            }[{{ .Values.app.rollout.analysis.lookback }}]))

@@ -1,5 +1,5 @@
-apiVersion: apps/v1
-kind: Deployment
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
 metadata:
   name: {{ include "demo-app.fullname" . }}
   labels:
@@ -7,17 +7,45 @@ metadata:
 spec:
   revisionHistoryLimit: 2
   replicas: {{ .Values.replicaCount }}
+  progressDeadlineSeconds: {{ .Values.app.rollout.progressDeadlineSeconds }}
+  progressDeadlineAbort: true
+  analysis:
+    successfulRunHistoryLimit: 3
+    unsuccessfulRunHistoryLimit: 3
+  strategy:
+    canary:
+      maxSurge: {{ .Values.app.rollout.maxSurge }}
+      maxUnavailable: {{ .Values.app.rollout.maxUnavailable }}
+      steps:
+        - setWeight: {{ .Values.app.rollout.canaryWeight }}
+        - pause:
+            duration: {{ .Values.app.rollout.pauseDuration }}
+        - analysis:
+            templates:
+              - templateName: {{ include "demo-app.fullname" . }}-canary
+            args:
+              - name: namespace
+                value: {{ .Release.Namespace | quote }}
+              - name: service-name
+                value: {{ include "demo-app.fullname" . }}
+              - name: canary-hash
+                valueFrom:
+                  podTemplateHashValue: Latest
+        - setWeight: 100
   selector:
     matchLabels:
       {{- include "demo-app.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: api
   template:
     metadata:
-      {{- with .Values.podAnnotations }}
       annotations:
+        rollouts.kubepractice.ru/revision: {{ .Values.app.rollout.revision | quote }}
+      {{- with .Values.podAnnotations }}
         {{- toYaml . | nindent 8 }}
       {{- end }}
       labels:
         {{- include "demo-app.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: api
     spec:
       terminationGracePeriodSeconds: {{ .Values.app.terminationGracePeriodSeconds }}
       {{- with .Values.imagePullSecrets }}

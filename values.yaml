@@ -1,5 +1,20 @@
 replicaCount: 2
 app:
+  rollout:
+    # Bump this value to practice a rollout without rebuilding the image.
+    revision: analysis-demo-1
+    # Without a traffic router, weight is approximated by replica counts.
+    canaryWeight: 50
+    maxSurge: 1
+    maxUnavailable: 0
+    pauseDuration: 60s
+    progressDeadlineSeconds: 600
+    analysis:
+      prometheusAddress: http://monitoring-prometheus.monitoring.svc.cluster.local:9090
+      interval: 15s
+      count: 3
+      lookback: 1m
+      maxErrorRatio: 0.05
   terminationGracePeriodSeconds: 60
   preStopDelaySeconds: 5
   pdb:

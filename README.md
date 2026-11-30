@@ -192,6 +192,56 @@ required anti-affinity менять соответствующий блок `aff
 Источники: [Kafka scaler KEDA](https://keda.sh/docs/2.21/scalers/apache-kafka/),
 [PDB](https://kubernetes.io/docs/concepts/workloads/pods/disruptions/),
 [завершение Pod](https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#pod-termination).
+## Canary API через Argo Rollouts
+
+API создаётся как `Rollout`, worker остаётся `Deployment` с KEDA. Нужны Argo Rollouts
+и Prometheus с существующим ServiceMonitor `demo-api`; Istio не требуется.
+Обычный Service `demo-app` выбирает готовые pod обеих версий. При двух репликах
+`setWeight: 50` означает одну canary и одну stable реплику после завершения
+масштабирования. Это приблизительное распределение по pod, а не гарантия доли HTTP-запросов.
+
+Настройки находятся в основном `values.yaml`, в `app.rollout`. Последовательность:
+50% → ожидание 60 секунд → inline-анализ → 100%. AnalysisTemplate
+`demo-app-canary` выполняет по три измерения с интервалом 15 секунд:
+
+- canary pod доступен для сбора метрик (`up = 1`);
+- доля HTTP 5xx за последнюю минуту не выше 5%.
+
+Анализ выбирает только pod новой ревизии по `canary-hash`. Запросы `/metrics`
+не учитываются в доле ошибок; `/health` от probes обеспечивает базовый трафик.
+Пустые данные, отсутствие запросов и NaN не считаются успехом. Это начальная
+проверка HTTP-доступности, а не проверка бизнес-сценария: для неё нужен целевой
+нагрузочный сценарий. Гистограммы задержек в приложении пока нет.
+
+При неуспешном анализе обновление прерывается, контроллер восстанавливает число
+stable pod. Git и желаемый образ автоматически не откатываются. Первое создание
+Rollout устанавливает исходную stable-версию и пропускает canary-шаги; анализ
+запускается при следующих изменениях pod template.
+
+Для практики поменяйте `app.image.tag` или `app.rollout.revision`, закоммитьте,
+отправьте изменения и синхронизируйте приложение в Argo CD. Worker использует
+отдельный Deployment и не перезапускается от изменения `app.rollout.revision`.
+
+```bash
+kubectl get rollouts,analysistemplates,analysisruns -n demo
+kubectl describe rollout demo-app -n demo
+kubectl get analysisruns -n demo -w
+kubectl describe analysisrun <имя-запуска> -n demo
+```
+
+С установленным плагином:
+
+```bash
+kubectl argo rollouts get rollout demo-app -n demo --watch
+kubectl argo rollouts retry rollout demo-app -n demo
+```
+
+При миграции со старого Deployment используйте Argo CD sync option
+`PruneLast=true`: новый Rollout должен стать Healthy до удаления старого Deployment.
+У Rollout есть дополнительный selector `app.kubernetes.io/component: api`,
+поэтому он не подхватывает ReplicaSet прежнего Deployment. Service и PDB сохраняют
+общие selector labels, действующие для обеих групп pod во время миграции.
+
 ## Общая Kafka
 
 Kafka развёрнута отдельно как Application `kafka-cluster` в Argo CD, в namespace `kafka`.
