@@ -36,7 +36,7 @@ app:
   image:
     repository: ghcr.io/csu-2026-2/demo-app
     pullPolicy: Always
-    tag: "sha-ac59e63"
+    tag: "sha-111514c"
 worker:
   replicaCount: 1
   processingDelaySeconds: 10
