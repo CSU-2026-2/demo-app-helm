@@ -1,5 +1,9 @@
 # Shared Strimzi Kafka
 
+> Retired on 2026-12-02. The demo chart now runs a single Apache Kafka broker in `demo`.
+> Only retained legacy storage and the Kafbat HTTPRoute remain in this directory's kustomization.
+> The Kafka and Strimzi Argo Applications have been removed; the instructions below are historical.
+
 Managed by Argo CD Application `kafka-cluster`, namespace `kafka`.
 The Strimzi operator and Kafbat UI are separate upstream Helm applications;
 their bootstrap declarations are in `../kubepractice/kafka/` outside this repository.

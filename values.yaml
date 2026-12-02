@@ -71,8 +71,22 @@ worker:
     pullPolicy: Always
     tag: "sha-66e8f7a"
 kafka:
-  bootstrapServers: "shared-kafka-bootstrap.kafka.svc.cluster.local:9092"
+  bootstrapServers: "demo-app-kafka.demo.svc.cluster.local:9092"
   topic: todos-created
+  enabled: true
+  image: apache/kafka:4.3.2
+  heapOpts: -Xms256m -Xmx384m
+  partitions: 2
+  persistence:
+    storageClass: local-path
+    size: 2Gi
+  resources:
+    requests:
+      cpu: 100m
+      memory: 384Mi
+    limits:
+      cpu: 500m
+      memory: 768Mi
 secrets:
   database: db-credentials
   yandex: demo-openai-config

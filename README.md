@@ -16,7 +16,7 @@ HTTP-перенаправления нет. Nginx Ingress и отдельный 
   API выполняет Alembic `upgrade head` перед запуском; worker обновляется после API.
 - Yandex Cloud: Secret из `secrets.yandex` с ключами `YANDEX_CLOUD_API_KEY`
   и `YANDEX_CLOUD_FOLDER` (только worker).
-- Общая Kafka: `kafka.bootstrapServers` и `kafka.topic`.
+- Встроенная Kafka: `kafka.enabled`, `kafka.bootstrapServers`, `kafka.topic` и `kafka.resources`.
 - `imagePullSecrets` для закрытых образов GHCR.
 - Gateway `default/eg` с listener `demo-https` для
   `demo.kubepractice.ru`, допускающими маршруты из namespace `demo`.
@@ -260,20 +260,21 @@ Argo CD игнорирует управляемые Rollouts веса HTTPRoute,
 структуру HTTPRoute до включения игнорирования весов при Sync. Иначе
 `RespectIgnoreDifferences` может сохранить прежний массив backendRefs.
 
-## Общая Kafka
+## Kafka в demo
 
-Kafka развёрнута отдельно как Application `kafka-cluster` в Argo CD, в namespace `kafka`.
-Strimzi Operator 1.3.1 управляет тремя узлами Kafka 4.3.2 controller/broker.
-Манифесты кластера: `infrastructure/kafka/`; bootstrap Applications оператора и Kafbat:
-`../kubepractice/kafka/`.
-В этом чарте нет брокера, диска или Job создания топика.
+Чарт разворачивает один Kafka 4.3.2 broker/controller в режиме KRaft, без Strimzi и ZooKeeper.
+Шаблон: `templates/kafka.yaml`; настройки: `kafka.*` в основном `values.yaml`.
+API, worker и KEDA используют `demo-app-kafka.demo.svc.cluster.local:9092`.
+Для другой release/namespace измените `kafka.bootstrapServers` соответственно.
+Топик `todos-created` создаётся автоматически с двумя партициями и replication factor 1.
 
-API и worker используют `shared-kafka-bootstrap.kafka.svc.cluster.local:9092`, топик `todos-created`.
-Старый DNS `kafka.kafka.svc.cluster.local:9092` сохранён как алиас.
-Адрес доступен из разных namespace Kubernetes. Внешнего порта нет.
-В учебной конфигурации включено автосоздание топиков, аутентификация и TLS отключены.
-Для других приложений используйте собственные имена топиков и consumer groups.
+Брокер запрашивает 100m CPU / 384Mi RAM, лимиты 500m / 768Mi, heap 256–384Mi.
+PVC 2Gi использует `local-path` и сохраняется при удалении StatefulSet.
+Данные привязаны к ноде; репликации и отказоустойчивости брокера нет.
+Retention — 24 часа, до 256Mi на партицию; размер local-path PVC не является дисковой квотой.
+Внешнего порта нет, аутентификация и TLS для учебного брокера отключены.
 
-Каждый брокер размещён на отдельной ноде с постоянным локальным томом 10Gi.
-Топик имеет три реплики и `min.insync.replicas=2`. UI: https://kafka.kubepractice.ru.
-Задачи и шаги приложения остаются во внешней PostgreSQL.
+Kafbat остаётся в namespace `kafka`: https://kafka.kubepractice.ru, подключён к брокеру demo.
+Старый Strimzi-кластер и его Argo Applications удалены. Его PV/PVC сохранены для восстановления,
+старые сообщения и offsets не переносятся в новый брокер. PostgreSQL приложения остаётся прежней.
+`infrastructure/kafka/` содержит только сохранённые старые тома и маршрут UI.
